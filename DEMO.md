@@ -112,3 +112,130 @@ python cli.py show A2
 → `REJECTED (duplicate operation ... replay rejected)`, A2 dalej u boba.
 Mówimy: *„op_id to hash treści, więc ta sama operacja ma ten sam op_id.
 A nawet gdyby węzeł jej nie znał, to jej `prev` wskazuje na stary stan."*
+
+## Poziom 4,0
+
+**T9 – historia**
+```bash
+python cli.py issue --to alice --label A3
+python cli.py transfer A3 --from alice --to bob
+python cli.py transfer A3 --from bob --to charlie
+python cli.py redeem A3 --by charlie
+python cli.py history A3          # -v pokazuje pełny JSON z podpisami
+```
+→ 4 wpisy w kolejności ISSUE, TRANSFER, TRANSFER, REDEEM; każdy ma typ, kupon,
+od, do, op_id. Końcowo charlie + REDEEMED (`python cli.py show A3`).
+
+**T10 – niezależna weryfikacja**
+
+Zapisać stan z aplikacji (`show A3` → charlie, REDEEMED). „Zamknąć frontend" =
+nie używamy już `cli.py`.
+```bash
+python verify.py A3                              # log z węzła C
+python verify.py --dump log.json                 # albo: zapis logu do pliku...
+python verify.py A3 --file log.json              # ...i weryfikacja offline
+```
+Mówimy: *„verify.py to osobny program, nie importuje kodu węzła. Pobiera
+surowy log podpisanych operacji, sam liczy hashe, sprawdza każdy podpis
+Ed25519 i sam odtwarza łańcuch kuponu. Nie ufa stanowi z węzła i nie czyta
+żadnej tabeli stanu, bo takiej nie ma – jest tylko log operacji."*
+
+## Poziom 4,5
+
+**T11 – replikacja**
+```bash
+python cli.py issue --to alice --label A4
+python cli.py transfer A4 --from alice --to bob --node a
+python cli.py show A4 --node b
+python cli.py show A4 --node c
+```
+→ B i C: bob, ACTIVE. Pokazać, że każdy węzeł ma swój volume:
+`docker volume ls` (node_a_data, node_b_data, node_c_data).
+
+**T12 – awaria węzła**
+```bash
+python cli.py node stop a
+python cli.py nodes                                 # A DOWN
+python cli.py transfer A4 --from bob --to charlie --node b
+python cli.py show A4 --node c                      # charlie, ACTIVE
+python cli.py node start a
+# odczekać ~5 s
+python cli.py show A4 --all                         # A, B, C: charlie
+```
+Mówimy: *„Węzeł A po starcie sam pobiera brakujące operacje od B i C
+(pull co 2 s), nikt nie ruszał danych ręcznie."*
+
+## Poziom 5,0
+
+**T13 – konfliktujące operacje**
+```bash
+python cli.py issue --to alice --label A5
+python cli.py transfer A5 --from alice --to bob     --dry-run --save ops/t13_1.json
+python cli.py transfer A5 --from alice --to charlie --dry-run --save ops/t13_2.json
+python cli.py race ops/t13_1.json@a ops/t13_2.json@b
+# odczekać ~3 s
+python cli.py show A5 --all
+python cli.py op-status ops/t13_1.json ops/t13_2.json
+```
+Obie operacje są podpisane przez Alice i mają ten sam `prev` (stan po ISSUE).
+Możliwe wyniki `race`:
+* jeden węzeł zdążył dostać drugą operację → ona dostaje
+  `REJECTED (operation is based on an old state (conflict))`,
+* oba węzły przyjęły „swoją" → po synchronizacji wygrywa ta z mniejszym
+  `op_id`.
+
+W obu przypadkach `show --all` pokazuje tego samego właściciela na A, B, C,
+a `op-status` pokazuje jedną operację `CANONICAL`, a drugą `ORPHANED`
+(albo `UNKNOWN`, jeśli została od razu odrzucona).
+
+Reguła (`coupons/state.py`): przy kilku operacjach z tym samym `prev` wygrywa
+najmniejszy hash. Każdy węzeł liczy to samo, nikt nie wybiera ręcznie.
+
+**T14 – partycja i zbieżność**
+
+A5 jest już przekazany w T13, więc do T14 robimy nowy kupon (A6, spójny stan):
+```bash
+python cli.py issue --to alice --label A6
+python cli.py show A6 --all                         # wszędzie alice
+python cli.py net partition a                       # A | B,C
+python cli.py nodes                                 # A: peers unreachable
+python cli.py transfer A6 --from alice --to bob     --node a --save ops/t14_1.json
+python cli.py transfer A6 --from alice --to charlie --node b --save ops/t14_2.json
+python cli.py show A6 --all                         # A: bob, B i C: charlie (chwilowo różne widoki)
+python cli.py net heal a
+# odczekać ~5 s
+python cli.py show A6 --all                         # wszędzie ten sam właściciel
+python cli.py op-status ops/t14_1.json ops/t14_2.json
+```
+Mówimy: *„W czasie partycji system wybiera dostępność – obie części przyjmują
+operacje. Po przywróceniu sieci węzły wymieniają logi i ta sama deterministyczna
+reguła wybiera jedną operację. Nie ma trwałego split-brain."*
+
+Partycja to odłączenie kontenera od sieci `coupons_internal` (`docker network
+disconnect`). CLI dalej widzi węzeł A przez porty z sieci `coupons_public`.
+
+---
+
+## Co robi nasz kod (pytanie z wymagań)
+
+Cała replikacja, synchronizacja i rozstrzyganie konfliktów jest nasza (ścieżka A),
+nie używamy publicznego blockchaina:
+
+| wymaganie | gdzie |
+|---|---|
+| R1–R6 | `node/main.py` `validate()`, `coupons/state.py` |
+| R7 podpisy | `coupons/crypto.py`, `coupons/ops.py` `check_op()`, klucze w `wallets/` |
+| R8 replay | `op_id = sha256(body)` + pole `prev` |
+| R9 historia | `GET /assets/{id}/history` |
+| R10 | `verify.py` |
+| R11–R12 | `node/sync.py` (push + pull), osobne volumy w `docker-compose.yml` |
+| R13–R14 | fork choice w `coupons/state.py` (najmniejszy `op_id` wygrywa) |
+
+## Jak coś pójdzie nie tak
+
+* `ISSUER_PUBKEY` brak → nie było `python cli.py init` przed `docker compose up`.
+* Kupon z innego `init` nie jest widoczny → po `init` trzeba zrobić `docker
+  compose up -d --force-recreate`, żeby węzły dostały nowy klucz stołówki.
+* Węzeł nie wstaje po `net heal` → `docker compose restart node_a`.
+* Port zajęty → zmienić porty w `docker-compose.yml` i `COUPONS_NODES`
+  (np. `set COUPONS_NODES=a=http://localhost:9001,b=...`).
