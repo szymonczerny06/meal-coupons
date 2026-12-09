@@ -239,3 +239,40 @@ nie używamy publicznego blockchaina:
 * Węzeł nie wstaje po `net heal` → `docker compose restart node_a`.
 * Port zajęty → zmienić porty w `docker-compose.yml` i `COUPONS_NODES`
   (np. `set COUPONS_NODES=a=http://localhost:9001,b=...`).
+
+---
+
+# Wersja z panelem (łatwiej do pokazania)
+
+Po `docker compose up -d` uruchom w osobnym oknie PowerShella:
+```powershell
+py ui.py
+```
+i otwórz http://localhost:8080. Panel to klient działający u Ciebie (tak jak
+CLI): klucze czyta z `wallets/`, podpisuje lokalnie, do węzłów wysyła tylko
+podpisane operacje.
+
+Na górze są statusy węzłów A/B/C z przyciskami **stop / start / odetnij /
+połącz**. Tabela po prawej pokazuje stan każdego kuponu **osobno na każdym
+węźle** (żółty wiersz = węzły się różnią). Kliknięcie wiersza pokazuje historię.
+Każda operacja trafia do „Wyniki operacji” jako SUCCESS / REJECTED.
+
+| test | co kliknąć |
+|---|---|
+| start | Użytkownicy → dodaj `alice`, `bob`, `charlie` |
+| T1, T2 | Wydaj kupon: dla alice, etykieta A1 → tabela: owner alice, ACTIVE |
+| T3 | Przekaż: A1, od alice, do bob |
+| T4 | Przekaż: A1, od charlie, do charlie → REJECTED |
+| T5 | Operacja REDEEM, A1, od bob |
+| T6 | REDEEM A1 od bob jeszcze raz, potem TRANSFER A1 bob → charlie → oba REJECTED |
+| T7 | Wydaj A2 dla alice. Pokaż plik `wallets/alice.json`. TRANSFER A2 alice → bob z „bez podpisu” → REJECTED; z „kluczem innego usera” + charlie → REJECTED; normalnie z „Zapisz jako” `t7` → SUCCESS |
+| T8 | Zapisane operacje → `t7.json` → wyślij (na A, potem np. na C) → REJECTED |
+| T9 | Wydaj A3 → alice→bob → bob→charlie → REDEEM przez charlie, klik w wiersz A3 = historia |
+| T10 | **zamknij panel** (Ctrl+C w oknie ui.py) i w terminalu: `py verify.py A3` |
+| T11 | Wydaj A4, przekaż alice → bob przez węzeł A → w tabeli kolumny B i C: bob |
+| T12 | węzeł A → **stop**, przekaż A4 bob → charlie przez węzeł **B**, A → **start**, po ~5 s kolumna A = charlie |
+| T13 | Wydaj A5. Dwa razy „Przekaż” z zaznaczonym „tylko przygotuj”: alice → bob, zapisz `t13_1`; alice → charlie, zapisz `t13_2`. W „Zapisane operacje” zaznacz obie, wybierz węzły A i B, **Wyślij zaznaczone jednocześnie**. Potem przycisk **status** przy każdej: jedna CANONICAL, druga ORPHANED/UNKNOWN |
+| T14 | Wydaj A6. Węzeł A → **odetnij**. Przekaż A6 alice → bob przez węzeł A, potem alice → charlie przez węzeł B → wiersz żółty (A: bob, B/C: charlie). Węzeł A → **połącz**, po ~5 s wiersz wszędzie taki sam |
+
+Uwaga do T13: kupon w formularzu jest pobierany z wybranego węzła, więc obie
+operacje przygotuj, zanim cokolwiek wyślesz.

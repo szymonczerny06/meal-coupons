@@ -70,6 +70,12 @@ python cli.py init
 docker compose up -d --build
 ```
 
+Panel w przeglądarce (zamiast CLI):
+
+```bash
+python ui.py                        # http://localhost:8080
+```
+
 Bez Dockera (tylko do developmentu, bez testu partycji): `python run_local.py`.
 
 ## Komendy CLI
@@ -114,6 +120,7 @@ Scenariusz prezentacji T1–T14: [DEMO.md](DEMO.md).
 ```
 coupons/   crypto.py, ops.py, state.py   – wspólna logika (podpisy, operacje, stan)
 node/      main.py, db.py, sync.py       – węzeł (FastAPI + sqlite + replikacja)
-cli.py                                   – klient
+cli.py                                   – klient (terminal)
+ui.py, static/                           – klient (panel webowy, lokalnie)
 verify.py                                – niezależny weryfikator
 ```
