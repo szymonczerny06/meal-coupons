@@ -1,6 +1,7 @@
 """Wezel systemu kuponow. Uruchamiany 3 razy (A, B, C), kazdy z wlasna baza."""
 import os
 import threading
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 
@@ -15,15 +16,20 @@ ISSUER_PUBKEY = os.environ.get("ISSUER_PUBKEY", "")
 PEERS = os.environ.get("PEERS", "").split(",")
 SYNC_INTERVAL = float(os.environ.get("SYNC_INTERVAL", "2"))
 
-app = FastAPI(title=f"Meal coupons node {NODE_NAME}")
 store = OpStore(DB_PATH)
 submit_lock = threading.Lock()
 syncer = Syncer(store, PEERS, SYNC_INTERVAL, NODE_NAME)
 
 
-@app.on_event("startup")
-def start_sync():
+@asynccontextmanager
+async def lifespan(app):
+    # on_event jest deprecated, przeniesione do lifespan
     syncer.start()
+    print(f"[{NODE_NAME}] start, peers={syncer.peers}", flush=True)
+    yield
+
+
+app = FastAPI(title=f"Meal coupons node {NODE_NAME}", lifespan=lifespan)
 
 
 def current_state():
