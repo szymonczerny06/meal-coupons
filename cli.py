@@ -93,6 +93,46 @@ def print_result(res):
         print(f"    op_id: {res['op_id']}")
 
 
+# ---------------- etykiety A1..A5 ----------------
+
+LABELS_FILE = WALLET_DIR / "labels.json"
+
+
+def load_labels():
+    if LABELS_FILE.exists():
+        return json.loads(LABELS_FILE.read_text())
+    return {}
+
+
+def save_label(label, asset_id):
+    labels = load_labels()
+    labels[label] = asset_id
+    WALLET_DIR.mkdir(exist_ok=True)
+    LABELS_FILE.write_text(json.dumps(labels, indent=2))
+
+
+def resolve_asset(ref):
+    """Przyjmuje etykiete (A1) albo uuid."""
+    return load_labels().get(ref, ref)
+
+
+def label_of(asset_id):
+    for k, v in load_labels().items():
+        if v == asset_id:
+            return k
+    return ""
+
+
+def pub_of(name, node):
+    """Klucz publiczny odbiorcy - z wezla (rejestracja), a jak nie ma to z lokalnego portfela."""
+    users = api_get(node, "/users") or {}
+    if name.lower() in users:
+        return users[name.lower()]
+    if wallet_path(name).exists():
+        return load_wallet(name)["public_key"]
+    sys.exit(f"Nieznany uzytkownik {name}")
+
+
 # ---------------- komendy ----------------
 
 def cmd_init(args):
@@ -126,6 +166,87 @@ def cmd_users(args):
         print(f"  {name:10s} {pub}")
 
 
+def print_asset(a, prefix=""):
+    if a is None:
+        print(f"{prefix}{RED}kupon nie istnieje{RESET}")
+        return
+    lbl = label_of(a["asset"])
+    print(f"{prefix}[wezel {a['node']}] {lbl + ' ' if lbl else ''}uuid={a['asset']}")
+    print(f"{prefix}    owner  = {a['owner_name']} ({a['owner'][:16]}...)")
+    color = GREEN if a["status"] == "ACTIVE" else YELLOW
+    print(f"{prefix}    status = {color}{a['status']}{RESET}")
+    print(f"{prefix}    posilek = {a['meal']}" + (f", {a['price']} zl" if a.get("price") else ""))
+
+
+def cmd_issue(args):
+    import uuid
+    issuer = load_wallet(ISSUER)
+    asset_id = str(uuid.uuid4())
+    body = ops.make_issue(asset_id, issuer["public_key"], pub_of(args.to, args.node), args.meal, args.price)
+    op = ops.finalize(body, issuer["private_key"])
+    res = send_op(op, args.node)
+    if res.get("result") == "SUCCESS":
+        if args.label:
+            save_label(args.label, asset_id)
+        print(f"    kupon: {args.label + ' = ' if args.label else ''}{asset_id}")
+
+
+def _signed_op(args, body, signer_name):
+    """Podpisuje operacje kluczem wlasciciela, albo wcale (--no-sign), albo cudzym (--sign-as)."""
+    if args.no_sign:
+        print(f"{YELLOW}! wysylam operacje BEZ podpisu{RESET}")
+        return ops.finalize(body)
+    who = args.sign_as or signer_name
+    if who != signer_name:
+        print(f"{YELLOW}! operacja w imieniu {signer_name}, ale podpisana kluczem {who}{RESET}")
+    return ops.finalize(body, load_wallet(who)["private_key"])
+
+
+def _maybe_save(args, op):
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.save).write_text(json.dumps(op, indent=2))
+        print(f"    zapisano operacje + podpis do {args.save}")
+
+
+def _head(asset_id, node):
+    a = api_get(node, f"/assets/{asset_id}")
+    if a is None:
+        sys.exit(f"{RED}Kupon {asset_id} nie istnieje{RESET}")
+    return a["head"]
+
+
+def cmd_transfer(args):
+    asset_id = resolve_asset(args.asset)
+    sender = load_wallet(args.from_)
+    body = ops.make_transfer(asset_id, _head(asset_id, args.node), sender["public_key"],
+                             pub_of(args.to, args.node))
+    op = _signed_op(args, body, sender["name"])
+    _maybe_save(args, op)
+    if not args.dry_run:
+        send_op(op, args.node)
+
+
+def cmd_redeem(args):
+    asset_id = resolve_asset(args.asset)
+    owner = load_wallet(args.by)
+    body = ops.make_redeem(asset_id, _head(asset_id, args.node), owner["public_key"])
+    op = _signed_op(args, body, owner["name"])
+    _maybe_save(args, op)
+    if not args.dry_run:
+        send_op(op, args.node)
+
+
+def cmd_show(args):
+    asset_id = resolve_asset(args.asset)
+    nodes = NODES.keys() if args.all else [args.node]
+    for n in nodes:
+        try:
+            print_asset(api_get(n, f"/assets/{asset_id}"))
+        except SystemExit as e:  # wezel lezy - pokazujemy reszte
+            print(e)
+
+
 def build_parser():
     p = argparse.ArgumentParser(description="Kupony na posilki - klient")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -141,6 +262,35 @@ def build_parser():
     s = sub.add_parser("users", help="lista zarejestrowanych uzytkownikow")
     s.add_argument("--node", default="a")
     s.set_defaults(func=cmd_users)
+
+    s = sub.add_parser("issue", help="stolowka wydaje kupon uzytkownikowi")
+    s.add_argument("--to", required=True)
+    s.add_argument("--meal", default="Obiad dnia")
+    s.add_argument("--price", type=float, default=None)
+    s.add_argument("--label", help="np. A1 - zapamietuje uuid pod ta nazwa")
+    s.add_argument("--node", default="a")
+    s.set_defaults(func=cmd_issue)
+
+    for name, func, who in (("transfer", cmd_transfer, "from"), ("redeem", cmd_redeem, "by")):
+        s = sub.add_parser(name)
+        s.add_argument("asset", help="etykieta (A1) albo uuid")
+        if who == "from":
+            s.add_argument("--from", dest="from_", required=True)
+            s.add_argument("--to", required=True)
+        else:
+            s.add_argument("--by", required=True)
+        s.add_argument("--node", default="a")
+        s.add_argument("--no-sign", action="store_true", help="wyslij bez podpisu (test T7)")
+        s.add_argument("--sign-as", help="podpisz kluczem innego usera (test T7)")
+        s.add_argument("--save", help="zapisz podpisana operacje do pliku (T8/T13)")
+        s.add_argument("--dry-run", action="store_true", help="tylko przygotuj, nie wysylaj")
+        s.set_defaults(func=func)
+
+    s = sub.add_parser("show", help="stan kuponu")
+    s.add_argument("asset")
+    s.add_argument("--node", default="a")
+    s.add_argument("--all", action="store_true", help="pokaz stan na wszystkich wezlach")
+    s.set_defaults(func=cmd_show)
 
     return p
 
