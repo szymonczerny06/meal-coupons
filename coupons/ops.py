@@ -1,12 +1,3 @@
-"""Operacje na kuponach.
-
-Kazda operacja to:
-    {"op_id": sha256(body), "body": {...}, "sig": podpis(op_id) kluczem body["from"]}
-
-body["prev"] wskazuje na op_id poprzedniej operacji na tym samym kuponie,
-dzieki temu kazdy kupon ma swoj "lancuch" operacji, a stary podpis nie pasuje
-do nowego stanu (ochrona przed replay).
-"""
 import time
 
 from . import crypto
@@ -63,14 +54,12 @@ def make_redeem(asset_id, prev_op_id, owner_pub):
 
 
 def finalize(body, priv_hex=None):
-    """Liczy op_id i (opcjonalnie) podpisuje. Bez klucza -> sig = None."""
     op_id = crypto.hash_body(body)
     sig = crypto.sign(priv_hex, op_id) if priv_hex else None
     return {"op_id": op_id, "body": body, "sig": sig}
 
 
 def check_op(op):
-    """Sprawdza integralnosc i podpis. Zwraca (ok, powod)."""
     if not isinstance(op, dict) or "body" not in op or "op_id" not in op:
         return False, "malformed operation"
     body = op["body"]

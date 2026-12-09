@@ -1,4 +1,3 @@
-"""Wezel systemu kuponow. Uruchamiany 3 razy (A, B, C), kazdy z wlasna baza."""
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -23,7 +22,6 @@ syncer = Syncer(store, PEERS, SYNC_INTERVAL, NODE_NAME)
 
 @asynccontextmanager
 async def lifespan(app):
-    # on_event jest deprecated, przeniesione do lifespan
     syncer.start()
     print(f"[{NODE_NAME}] start, peers={syncer.peers}", flush=True)
     yield
@@ -42,7 +40,6 @@ def rejected(reason, op_id=None):
 
 
 def validate(op):
-    """Walidacja operacji od klienta wzgledem aktualnego (lokalnego) stanu."""
     ok, reason = check_op(op)
     if not ok:
         return reason
@@ -67,7 +64,6 @@ def validate(op):
             return "recipient is not a registered user"
         return None
 
-    # TRANSFER / REDEEM
     asset = assets.get(body["asset"])
     if asset is None:
         return "asset does not exist"
@@ -94,8 +90,6 @@ def sync_ops(ops: list[dict]):
 
 @app.post("/ops")
 def submit(op: dict):
-    # najpierw dociagamy to co maja inne wezly - inaczej replay wyslany na inny
-    # wezel zaraz po oryginale (zanim dojdzie push) przeszedlby walidacje
     syncer.pull_once(timeout=0.5)
     with submit_lock:
         reason = validate(op)
@@ -108,7 +102,6 @@ def submit(op: dict):
 
 @app.get("/ops")
 def list_ops():
-    """Surowy, podpisany log - uzywany przy synchronizacji i przez verify.py."""
     return store.all()
 
 
@@ -141,7 +134,6 @@ def get_asset(asset_id: str):
 
 @app.get("/assets/{asset_id}/history")
 def get_history(asset_id: str):
-    """Chronologiczna historia kanonicznego lancucha operacji kuponu (R9)."""
     assets, (_, users_by_pub) = current_state()
     if asset_id not in assets:
         raise HTTPException(404, "asset not found")
@@ -168,9 +160,6 @@ def get_history(asset_id: str):
 
 @app.get("/ops/{op_id}/status")
 def op_status(op_id: str):
-    """CANONICAL - operacja jest w kanonicznym stanie,
-    ORPHANED - wezel ja zna, ale przegrala konflikt / jest niewazna,
-    UNKNOWN - wezel jeszcze jej nie widzial."""
     if not store.has(op_id):
         return {"op_id": op_id, "status": "UNKNOWN", "node": NODE_NAME}
     assets, _ = current_state()

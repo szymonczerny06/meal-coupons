@@ -1,20 +1,3 @@
-"""Niezalezna weryfikacja stanu kuponu (R10).
-
-Ten program NIE ufa stanowi wyliczonemu przez wezel. Bierze surowy, podpisany
-log operacji (z dowolnego wezla albo z pliku) i sam:
-  1. sprawdza czy op_id == sha256(body) kazdej operacji,
-  2. sprawdza podpis Ed25519 kazdej operacji,
-  3. sprawdza ciaglosc lancucha (prev) i uprawnienia (podpisuje tylko wlasciciel),
-  4. odtwarza wlasciciela i status kuponu.
-
-Celowo nie importuje nic z coupons/ ani node/ - wlasna implementacja.
-
-Uzycie:
-    python verify.py A3                       # log z wezla C
-    python verify.py A3 --node http://localhost:8002
-    python verify.py --dump log.json          # zapisz log do pliku
-    python verify.py A3 --file log.json       # weryfikacja offline z pliku
-"""
 import argparse
 import hashlib
 import json
@@ -83,7 +66,6 @@ def main():
         asset = json.loads(labels.read_text()).get(asset, asset)
     issuer = args.issuer or read_issuer()
 
-    # 1+2. integralnosc i podpisy
     good = []
     for op in log:
         b = op["body"]
@@ -101,7 +83,6 @@ def main():
             if op["body"]["name"] not in names.values():
                 names[op["body"]["from"]] = op["body"]["name"]
 
-    # 3+4. odtworzenie lancucha kuponu
     issues = [o for o in good if o["body"]["type"] == "ISSUE"
               and o["body"]["asset"] == asset and o["body"]["from"] == issuer]
     if not issues:

@@ -1,14 +1,3 @@
-"""Replikacja miedzy wezlami.
-
-1. push - po przyjeciu operacji wezel od razu wysyla ja do peerow (best effort)
-2. pull - co SYNC_INTERVAL sekund wezel pobiera log od kazdego peera i dopisuje
-   brakujace operacje (anti-entropy). To wystarcza zeby wezel po awarii
-   albo po partycji sam dogonil reszte.
-
-Do logu trafia kazda poprawnie podpisana operacja, nawet jesli jest w
-konflikcie z lokalnym stanem - o tym ktora wygra decyduje build_state()
-(deterministycznie, tak samo na kazdym wezle).
-"""
 import threading
 import time
 
@@ -23,10 +12,9 @@ class Syncer:
         self.peers = [p.strip().rstrip("/") for p in peers if p.strip()]
         self.interval = interval
         self.node_name = node_name
-        self.last_ok = {}  # peer -> timestamp ostatniego udanego sync
+        self.last_ok = {}
 
     def accept(self, ops):
-        """Przyjmuje operacje od innego wezla. Zwraca ile bylo nowych."""
         new = 0
         for op in ops:
             ok, _ = check_op(op)
@@ -40,7 +28,7 @@ class Syncer:
                 try:
                     httpx.post(f"{peer}/sync/ops", json=[op], timeout=1.0)
                 except httpx.HTTPError:
-                    pass  # peer lezy - dogoni przez pull
+                    pass
         threading.Thread(target=_send, daemon=True).start()
 
     def pull_once(self, timeout=2.0):

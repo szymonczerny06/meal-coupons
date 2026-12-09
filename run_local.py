@@ -1,10 +1,3 @@
-"""Uruchomienie 3 wezlow bez dockera (do developmentu).
-
-    python run_local.py
-
-Kazdy wezel ma osobny plik bazy w data/. Ctrl+C zamyka wszystkie.
-Uwaga: partycji (cli.py net ...) nie da sie tak zrobic - do tego jest docker compose.
-"""
 import os
 import subprocess
 import sys

@@ -1,12 +1,3 @@
-"""Liczenie stanu kuponow z logu operacji.
-
-Stan NIE jest nigdzie zapisywany na sztywno - zawsze liczymy go od nowa ze
-zbioru operacji. Dzieki temu dwa wezly z tym samym zbiorem operacji maja
-zawsze ten sam stan (niezaleznie od kolejnosci w jakiej dostaly operacje).
-
-Konflikty (dwie operacje z tym samym prev) rozstrzygamy deterministycznie:
-wygrywa operacja z mniejszym op_id (hash). Druga zostaje "osierocona".
-"""
 from collections import defaultdict
 
 from .ops import ISSUE, REDEEM, REGISTER, TRANSFER
@@ -16,7 +7,6 @@ REDEEMED = "REDEEMED"
 
 
 def build_users(ops):
-    """name -> pubkey oraz pubkey -> name (pierwsza rejestracja wg op_id wygrywa)."""
     by_name = {}
     by_pub = {}
     regs = sorted((o for o in ops if o["body"]["type"] == REGISTER), key=lambda o: o["op_id"])
@@ -31,9 +21,8 @@ def build_users(ops):
 
 
 def build_state(ops, issuer_pub):
-    """Zwraca dict asset_id -> {owner, status, head, meal, price, chain:[op,...]}."""
     issues = defaultdict(list)
-    children = defaultdict(list)  # prev op_id -> [ops]
+    children = defaultdict(list)
 
     for op in ops:
         body = op["body"]

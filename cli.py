@@ -1,15 +1,3 @@
-"""Klient CLI systemu kuponow na posilki.
-
-Klucze prywatne uzytkownikow sa TYLKO tutaj, w folderze wallets/ (po stronie
-uzytkownika). Do wezla idzie podpisana operacja, nigdy klucz.
-
-Przyklady:
-    python cli.py init
-    python cli.py create-user alice
-    python cli.py issue --to alice --meal "Obiad dnia" --label A1
-    python cli.py transfer A1 --from alice --to bob
-    python cli.py show A1 --all
-"""
 import argparse
 import json
 import os
@@ -23,18 +11,16 @@ import httpx
 
 from coupons import crypto, ops
 
-os.system("")  # wlacza kolory ANSI w konsoli windowsa
+os.system("")
 
 WALLET_DIR = Path(os.environ.get("COUPONS_WALLETS", "wallets"))
 ISSUER = "stolowka"
 NODES = {"a": "http://localhost:8001", "b": "http://localhost:8002", "c": "http://localhost:8003"}
-if os.environ.get("COUPONS_NODES"):  # np. a=http://host:8001,b=...
+if os.environ.get("COUPONS_NODES"):
     NODES = dict(x.split("=", 1) for x in os.environ["COUPONS_NODES"].split(","))
 
 GREEN, RED, YELLOW, RESET = "\033[92m", "\033[91m", "\033[93m", "\033[0m"
 
-
-# ---------------- portfele ----------------
 
 def wallet_path(name):
     return WALLET_DIR / f"{name.lower()}.json"
@@ -53,8 +39,6 @@ def save_wallet(name, priv, pub):
     wallet_path(name).write_text(json.dumps(data, indent=2))
     return data
 
-
-# ---------------- http ----------------
 
 def node_url(n):
     n = n.lower()
@@ -96,8 +80,6 @@ def print_result(res):
         print(f"    op_id: {res['op_id']}")
 
 
-# ---------------- etykiety A1..A5 ----------------
-
 LABELS_FILE = WALLET_DIR / "labels.json"
 
 
@@ -115,7 +97,6 @@ def save_label(label, asset_id):
 
 
 def resolve_asset(ref):
-    """Przyjmuje etykiete (A1) albo uuid."""
     return load_labels().get(ref, ref)
 
 
@@ -127,7 +108,6 @@ def label_of(asset_id):
 
 
 def pub_of(name, node):
-    """Klucz publiczny odbiorcy - z wezla (rejestracja), a jak nie ma to z lokalnego portfela."""
     users = api_get(node, "/users") or {}
     if name.lower() in users:
         return users[name.lower()]
@@ -135,8 +115,6 @@ def pub_of(name, node):
         return load_wallet(name)["public_key"]
     sys.exit(f"Nieznany uzytkownik {name}")
 
-
-# ---------------- komendy ----------------
 
 def cmd_init(args):
     if wallet_path(ISSUER).exists():
@@ -195,7 +173,6 @@ def cmd_issue(args):
 
 
 def _signed_op(args, body, signer_name):
-    """Podpisuje operacje kluczem wlasciciela, albo wcale (--no-sign), albo cudzym (--sign-as)."""
     if args.no_sign:
         print(f"{YELLOW}! wysylam operacje BEZ podpisu{RESET}")
         return ops.finalize(body)
@@ -246,12 +223,11 @@ def cmd_show(args):
     for n in nodes:
         try:
             print_asset(api_get(n, f"/assets/{asset_id}"))
-        except SystemExit as e:  # wezel lezy - pokazujemy reszte
+        except SystemExit as e:
             print(e)
 
 
 def cmd_submit(args):
-    """Wysyla gotowa (zapisana wczesniej) operacje - bez ponownego podpisywania."""
     op = json.loads(Path(args.file).read_text())
     print(f"Wysylam {op['body']['type']} z pliku {args.file} (op_id {op['op_id'][:16]}...)")
     send_op(op, args.node)
@@ -287,7 +263,6 @@ def cmd_nodes(args):
 
 
 def cmd_op_status(args):
-    """Czy zapisana operacja weszla do kanonicznego stanu (T13/T14)."""
     for file in args.files:
         op = json.loads(Path(file).read_text())
         b = op["body"]
@@ -307,8 +282,6 @@ def cmd_owner(args):
         sys.exit(f"{RED}kupon nie istnieje{RESET}")
     print(f"Wlasciciel: {a['owner_name']}  (klucz publiczny {a['owner']})")
 
-
-# ---------------- demo: awarie, partycje, konflikty ----------------
 
 INTERNAL_NET = "coupons_internal"
 
@@ -335,7 +308,6 @@ def cmd_node(args):
 
 
 def cmd_race(args):
-    """Wysyla kilka zapisanych operacji ROWNOCZESNIE do roznych wezlow (T13)."""
     jobs = []
     for spec in args.items:
         file, node = spec.rsplit("@", 1)
@@ -359,7 +331,6 @@ def cmd_race(args):
 
 
 def cmd_reset(args):
-    """Czysty stan do prezentacji: kasuje bazy wezlow, portfele i zapisane operacje."""
     docker("compose", "down", "-v")
     for d in (WALLET_DIR, Path("ops")):
         if d.exists():

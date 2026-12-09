@@ -1,10 +1,3 @@
-# 3 niezalezne wezly, kazdy z wlasnym volume (wlasna baza sqlite).
-#
-# Sieci:
-#  - public   -> tylko po to zeby z hosta (CLI) dalo sie wejsc na porty 8001-8003
-#  - internal -> komunikacja wezel <-> wezel (aliasy peer-a/b/c istnieja TYLKO tu)
-# Odlaczenie wezla od "internal" = partycja sieci, a CLI dalej widzi kazdy wezel.
-
 x-node: &node
   build: .
   restart: "no"

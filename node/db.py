@@ -1,4 +1,3 @@
-"""Trwaly stan wezla - kazdy wezel ma WLASNY plik sqlite (osobny volume w dockerze)."""
 import json
 import os
 import sqlite3
@@ -30,7 +29,6 @@ class OpStore:
             return cur.fetchone() is not None
 
     def add(self, op):
-        """Zwraca True jesli operacja byla nowa."""
         with _lock:
             cur = self.conn.execute(
                 "INSERT OR IGNORE INTO ops(op_id, body, sig, received_at) VALUES (?, ?, ?, ?)",

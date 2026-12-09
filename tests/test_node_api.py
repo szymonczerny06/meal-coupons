@@ -9,9 +9,9 @@ os.environ["ISSUER_PUBKEY"] = ISSUER_PUB
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["PEERS"] = ""
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from node.main import app  # noqa: E402
+from node.main import app
 
 client = TestClient(app)
 
@@ -43,7 +43,6 @@ def test_full_flow_and_replay():
     aid = issue_to(ALICE[1])
     t = ops.finalize(ops.make_transfer(aid, head(aid), ALICE[1], BOB[1]), ALICE[0])
     assert client.post("/ops", json=t).json()["result"] == "SUCCESS"
-    # replay tej samej operacji
     r = client.post("/ops", json=t).json()
     assert r["result"] == "REJECTED"
     assert client.get(f"/assets/{aid}").json()["owner_name"] == "bob"

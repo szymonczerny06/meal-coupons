@@ -1,10 +1,3 @@
-"""Prosty panel webowy do demo: http://localhost:8080
-
-To jest KLIENT (tak jak cli.py) - dziala lokalnie u uzytkownika, czyta klucze
-z wallets/ i podpisuje operacje. Do wezlow wysyla tylko podpisane operacje.
-
-    py ui.py
-"""
 import json
 import subprocess
 import threading
@@ -113,8 +106,6 @@ def state():
     }
 
 
-# ---------------- akcje ----------------
-
 @app.post("/api/user")
 def create_user(req: dict):
     def go():
@@ -149,7 +140,6 @@ def issue(req: dict):
 
 @app.post("/api/transfer")
 def transfer(req: dict):
-    """req: asset, from, to, node, mode (normal|nosign|signas), sign_as, save, dry_run"""
     def go():
         node = req.get("node", "a")
         asset_id = cli.resolve_asset(req["asset"])
@@ -172,7 +162,6 @@ def transfer(req: dict):
 
 @app.post("/api/submit")
 def submit(req: dict):
-    """Wysyla zapisane operacje. items: [{file, node}] - kilka naraz = wyscig (T13)."""
     results = []
 
     def go(item):

@@ -1,6 +1,5 @@
-// panel demo - zwykly JS, bez frameworkow
-let S = null;          // ostatni stan z /api/state
-let histAsset = null;  // kupon ktorego historie pokazujemy
+let S = null;
+let histAsset = null;
 
 const $ = (id) => document.getElementById(id);
 const short = (s) => (s ? s.slice(0, 8) : "-");
@@ -77,7 +76,6 @@ function renderSaved() {
 }
 
 async function refresh() {
-  // nie przerysowujemy zapisanych operacji co 2 s, bo resetuje zaznaczenia
   const savedBefore = S ? S.saved.join() : null;
   S = await api("/api/state");
   renderNodes();
@@ -133,7 +131,6 @@ async function opStatus(f) {
 
 async function showHistory(id, scroll = true) {
   histAsset = id;
-  // historia z pierwszego dzialajacego wezla
   const node = (Object.keys(S.nodes).find((n) => S.nodes[n].up) || "A").toLowerCase();
   const h = await api(`/api/history?asset=${id}&node=${node}`);
   $("histTitle").textContent = `${labelOf(id)} ${id} (węzeł ${node.toUpperCase()})`;

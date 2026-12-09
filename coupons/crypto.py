@@ -1,8 +1,3 @@
-"""Podpisy Ed25519 + hashowanie operacji.
-
-Klucz prywatny jest trzymany tylko po stronie klienta (wallets/<user>.json),
-wezel dostaje tylko klucz publiczny i podpis.
-"""
 import hashlib
 import json
 
@@ -15,7 +10,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 
 def generate_keypair():
-    """Zwraca (private_hex, public_hex)."""
     priv = Ed25519PrivateKey.generate()
     priv_bytes = priv.private_bytes(
         encoding=serialization.Encoding.Raw,
@@ -35,7 +29,6 @@ def public_from_private(priv_hex):
 
 
 def canonical_json(obj):
-    # sort_keys zeby kazdy wezel liczyl ten sam hash
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 

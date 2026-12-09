@@ -4,15 +4,12 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# klucze uzytkownikow - NIGDY do repo
 wallets/
 .env
 
-# lokalne bazy wezlow
 data/
 *.db
 
-# zapisane operacje z demo
 ops/
 .idea/
 .vscode/
