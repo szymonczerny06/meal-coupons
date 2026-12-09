@@ -7,14 +7,23 @@ from fastapi import FastAPI, HTTPException
 from coupons.ops import ISSUE, REDEEM, REGISTER, TRANSFER, check_op
 from coupons.state import ACTIVE, build_state, build_users
 from node.db import OpStore
+from node.sync import Syncer
 
 NODE_NAME = os.environ.get("NODE_NAME", "A")
 DB_PATH = os.environ.get("DB_PATH", f"data/node_{NODE_NAME.lower()}.db")
 ISSUER_PUBKEY = os.environ.get("ISSUER_PUBKEY", "")
+PEERS = os.environ.get("PEERS", "").split(",")
+SYNC_INTERVAL = float(os.environ.get("SYNC_INTERVAL", "2"))
 
 app = FastAPI(title=f"Meal coupons node {NODE_NAME}")
 store = OpStore(DB_PATH)
 submit_lock = threading.Lock()
+syncer = Syncer(store, PEERS, SYNC_INTERVAL, NODE_NAME)
+
+
+@app.on_event("startup")
+def start_sync():
+    syncer.start()
 
 
 def current_state():
@@ -69,7 +78,12 @@ def validate(op):
 
 @app.get("/health")
 def health():
-    return {"node": NODE_NAME, "ops": store.count()}
+    return {"node": NODE_NAME, "ops": store.count(), "peers": syncer.status()}
+
+
+@app.post("/sync/ops")
+def sync_ops(ops: list[dict]):
+    return {"new": syncer.accept(ops)}
 
 
 @app.post("/ops")
@@ -79,6 +93,7 @@ def submit(op: dict):
         if reason:
             return rejected(reason, op.get("op_id"))
         store.add(op)
+    syncer.push(op)
     return {"result": "SUCCESS", "op_id": op["op_id"], "node": NODE_NAME}
 
 
