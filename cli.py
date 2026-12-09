@@ -280,7 +280,7 @@ def cmd_nodes(args):
     for n in NODES:
         try:
             h = httpx.get(node_url(n) + "/health", timeout=2).json()
-            peers = ", ".join(f"{p.split('//')[1].split(':')[0]}={st}" for p, st in h["peers"].items())
+            peers = ", ".join(f"{p.split('//')[1]}={st}" for p, st in h["peers"].items())
             print(f"  {GREEN}wezel {n.upper()} UP{RESET}   ops={h['ops']:<4} peers: {peers}")
         except httpx.HTTPError:
             print(f"  {RED}wezel {n.upper()} DOWN{RESET}")
