@@ -247,6 +247,42 @@ def cmd_show(args):
             print(e)
 
 
+def cmd_submit(args):
+    """Wysyla gotowa (zapisana wczesniej) operacje - bez ponownego podpisywania."""
+    op = json.loads(Path(args.file).read_text())
+    print(f"Wysylam {op['body']['type']} z pliku {args.file} (op_id {op['op_id'][:16]}...)")
+    send_op(op, args.node)
+
+
+def cmd_history(args):
+    asset_id = resolve_asset(args.asset)
+    hist = api_get(args.node, f"/assets/{asset_id}/history")
+    if hist is None:
+        sys.exit(f"{RED}Kupon nie istnieje{RESET}")
+    print(f"Historia kuponu {label_of(asset_id)} {asset_id} (wezel {args.node.upper()}):")
+    print(f"{'#':>2}  {'typ':9s} {'od':9s} {'do':9s} op_id")
+    for h in hist:
+        print(f"{h['no']:>2}  {h['type']:9s} {h['from_name'] or '-':9s} {h['to_name'] or '-':9s} {h['op_id']}")
+    if args.verbose:
+        print(json.dumps(hist, indent=2))
+
+
+def cmd_list(args):
+    for a in api_get(args.node, "/assets") or []:
+        lbl = label_of(a["asset"])
+        print(f"  {lbl:4s} {a['asset']}  {a['owner_name']:8s} {a['status']:9s} {a['meal']}")
+
+
+def cmd_nodes(args):
+    for n in NODES:
+        try:
+            h = httpx.get(node_url(n) + "/health", timeout=2).json()
+            peers = ", ".join(f"{p.split('//')[1].split(':')[0]}={st}" for p, st in h["peers"].items())
+            print(f"  {GREEN}wezel {n.upper()} UP{RESET}   ops={h['ops']:<4} peers: {peers}")
+        except httpx.HTTPError:
+            print(f"  {RED}wezel {n.upper()} DOWN{RESET}")
+
+
 def build_parser():
     p = argparse.ArgumentParser(description="Kupony na posilki - klient")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -291,6 +327,24 @@ def build_parser():
     s.add_argument("--node", default="a")
     s.add_argument("--all", action="store_true", help="pokaz stan na wszystkich wezlach")
     s.set_defaults(func=cmd_show)
+
+    s = sub.add_parser("submit", help="wyslij zapisana operacje z pliku (replay / konflikt)")
+    s.add_argument("file")
+    s.add_argument("--node", default="a")
+    s.set_defaults(func=cmd_submit)
+
+    s = sub.add_parser("history", help="historia operacji kuponu")
+    s.add_argument("asset")
+    s.add_argument("--node", default="a")
+    s.add_argument("-v", "--verbose", action="store_true")
+    s.set_defaults(func=cmd_history)
+
+    s = sub.add_parser("list", help="wszystkie kupony")
+    s.add_argument("--node", default="a")
+    s.set_defaults(func=cmd_list)
+
+    s = sub.add_parser("nodes", help="status wezlow")
+    s.set_defaults(func=cmd_nodes)
 
     return p
 
