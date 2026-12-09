@@ -15,11 +15,13 @@ import httpx
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 import cli
 from coupons import crypto, ops
 
 app = FastAPI(title="Meal coupons - panel")
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 OPS_DIR = Path("ops")
 
 
