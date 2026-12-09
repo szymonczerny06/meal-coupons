@@ -1,0 +1,121 @@
+"""Wezel systemu kuponow. Uruchamiany 3 razy (A, B, C), kazdy z wlasna baza."""
+import os
+import threading
+
+from fastapi import FastAPI, HTTPException
+
+from coupons.ops import ISSUE, REDEEM, REGISTER, TRANSFER, check_op
+from coupons.state import ACTIVE, build_state, build_users
+from node.db import OpStore
+
+NODE_NAME = os.environ.get("NODE_NAME", "A")
+DB_PATH = os.environ.get("DB_PATH", f"data/node_{NODE_NAME.lower()}.db")
+ISSUER_PUBKEY = os.environ.get("ISSUER_PUBKEY", "")
+
+app = FastAPI(title=f"Meal coupons node {NODE_NAME}")
+store = OpStore(DB_PATH)
+submit_lock = threading.Lock()
+
+
+def current_state():
+    all_ops = store.all()
+    return build_state(all_ops, ISSUER_PUBKEY), build_users(all_ops)
+
+
+def rejected(reason, op_id=None):
+    return {"result": "REJECTED", "reason": reason, "op_id": op_id, "node": NODE_NAME}
+
+
+def validate(op):
+    """Walidacja operacji od klienta wzgledem aktualnego (lokalnego) stanu."""
+    ok, reason = check_op(op)
+    if not ok:
+        return reason
+    if store.has(op["op_id"]):
+        return "duplicate operation (already processed - replay rejected)"
+
+    assets, (users_by_name, users_by_pub) = current_state()
+    body = op["body"]
+    t = body["type"]
+
+    if t == REGISTER:
+        if body["name"] in users_by_name:
+            return "user name already taken"
+        return None
+
+    if t == ISSUE:
+        if body["from"] != ISSUER_PUBKEY:
+            return "only the canteen (issuer) can issue coupons"
+        if body["asset"] in assets:
+            return "asset with this uuid already exists"
+        if body["to"] not in users_by_pub:
+            return "recipient is not a registered user"
+        return None
+
+    # TRANSFER / REDEEM
+    asset = assets.get(body["asset"])
+    if asset is None:
+        return "asset does not exist"
+    if asset["status"] != ACTIVE:
+        return f"asset is {asset['status']} - cannot {t.lower()}"
+    if body["from"] != asset["owner"]:
+        return "signer is not the current owner"
+    if body["prev"] != asset["head"]:
+        return "operation is based on an old state (conflict)"
+    if t == TRANSFER and body["to"] not in users_by_pub:
+        return "recipient is not a registered user"
+    return None
+
+
+@app.get("/health")
+def health():
+    return {"node": NODE_NAME, "ops": store.count()}
+
+
+@app.post("/ops")
+def submit(op: dict):
+    with submit_lock:
+        reason = validate(op)
+        if reason:
+            return rejected(reason, op.get("op_id"))
+        store.add(op)
+    return {"result": "SUCCESS", "op_id": op["op_id"], "node": NODE_NAME}
+
+
+@app.get("/ops")
+def list_ops():
+    """Surowy, podpisany log - uzywany przy synchronizacji i przez verify.py."""
+    return store.all()
+
+
+def asset_view(a, users_by_pub):
+    return {
+        "asset": a["asset"],
+        "owner": a["owner"],
+        "owner_name": users_by_pub.get(a["owner"], "?"),
+        "status": a["status"],
+        "meal": a["meal"],
+        "price": a["price"],
+        "head": a["head"],
+        "node": NODE_NAME,
+    }
+
+
+@app.get("/assets")
+def list_assets():
+    assets, (_, users_by_pub) = current_state()
+    return [asset_view(a, users_by_pub) for a in assets.values()]
+
+
+@app.get("/assets/{asset_id}")
+def get_asset(asset_id: str):
+    assets, (_, users_by_pub) = current_state()
+    if asset_id not in assets:
+        raise HTTPException(404, "asset not found")
+    return asset_view(assets[asset_id], users_by_pub)
+
+
+@app.get("/users")
+def list_users():
+    _, (by_name, _) = current_state()
+    return by_name
