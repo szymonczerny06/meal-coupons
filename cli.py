@@ -286,6 +286,28 @@ def cmd_nodes(args):
             print(f"  {RED}wezel {n.upper()} DOWN{RESET}")
 
 
+def cmd_op_status(args):
+    """Czy zapisana operacja weszla do kanonicznego stanu (T13/T14)."""
+    for file in args.files:
+        op = json.loads(Path(file).read_text())
+        b = op["body"]
+        print(f"{file}: {b['type']} -> {(b.get('to') or '-')[:12]}... op_id={op['op_id'][:16]}...")
+        for n in NODES:
+            try:
+                st = httpx.get(f"{node_url(n)}/ops/{op['op_id']}/status", timeout=2).json()["status"]
+            except httpx.HTTPError:
+                st = "node down"
+            color = GREEN if st == "CANONICAL" else RED if st == "ORPHANED" else YELLOW
+            print(f"    wezel {n.upper()}: {color}{st}{RESET}")
+
+
+def cmd_owner(args):
+    a = api_get(args.node, f"/assets/{resolve_asset(args.asset)}")
+    if a is None:
+        sys.exit(f"{RED}kupon nie istnieje{RESET}")
+    print(f"Wlasciciel: {a['owner_name']}  (klucz publiczny {a['owner']})")
+
+
 # ---------------- demo: awarie, partycje, konflikty ----------------
 
 INTERNAL_NET = "coupons_internal"
@@ -424,6 +446,15 @@ def build_parser():
 
     s = sub.add_parser("reset", help="czysty stan (docker compose down -v + usuniecie portfeli)")
     s.set_defaults(func=cmd_reset)
+
+    s = sub.add_parser("op-status", help="czy operacja z pliku jest w stanie kanonicznym")
+    s.add_argument("files", nargs="+")
+    s.set_defaults(func=cmd_op_status)
+
+    s = sub.add_parser("owner", help="sam wlasciciel kuponu (T2)")
+    s.add_argument("asset")
+    s.add_argument("--node", default="a")
+    s.set_defaults(func=cmd_owner)
 
     return p
 

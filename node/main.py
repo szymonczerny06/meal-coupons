@@ -157,6 +157,20 @@ def get_history(asset_id: str):
     return history
 
 
+@app.get("/ops/{op_id}/status")
+def op_status(op_id: str):
+    """CANONICAL - operacja jest w kanonicznym stanie,
+    ORPHANED - wezel ja zna, ale przegrala konflikt / jest niewazna,
+    UNKNOWN - wezel jeszcze jej nie widzial."""
+    if not store.has(op_id):
+        return {"op_id": op_id, "status": "UNKNOWN", "node": NODE_NAME}
+    assets, _ = current_state()
+    for a in assets.values():
+        if any(o["op_id"] == op_id for o in a["chain"]):
+            return {"op_id": op_id, "status": "CANONICAL", "node": NODE_NAME}
+    return {"op_id": op_id, "status": "ORPHANED", "node": NODE_NAME}
+
+
 @app.get("/users")
 def list_users():
     _, (by_name, _) = current_state()
