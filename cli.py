@@ -13,7 +13,10 @@ Przyklady:
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import httpx
@@ -283,6 +286,65 @@ def cmd_nodes(args):
             print(f"  {RED}wezel {n.upper()} DOWN{RESET}")
 
 
+# ---------------- demo: awarie, partycje, konflikty ----------------
+
+INTERNAL_NET = "coupons_internal"
+
+
+def docker(*cmd):
+    print(f"  $ docker {' '.join(cmd)}")
+    return subprocess.run(["docker", *cmd]).returncode
+
+
+def cmd_net(args):
+    n = args.node.lower()
+    container = f"coupons-node-{n}"
+    if args.action == "partition":
+        docker("network", "disconnect", INTERNAL_NET, container)
+        others = ",".join(x.upper() for x in NODES if x != n)
+        print(f"Partycja: {n.upper()} | {others}  (CLI nadal widzi wszystkie wezly)")
+    else:
+        docker("network", "connect", "--alias", f"peer-{n}", INTERNAL_NET, container)
+        print(f"Wezel {n.upper()} ponownie polaczony z reszta, synchronizacja co ~2 s")
+
+
+def cmd_node(args):
+    docker("compose", args.action, f"node_{args.node.lower()}")
+
+
+def cmd_race(args):
+    """Wysyla kilka zapisanych operacji ROWNOCZESNIE do roznych wezlow (T13)."""
+    jobs = []
+    for spec in args.items:
+        file, node = spec.rsplit("@", 1)
+        jobs.append((file, node, json.loads(Path(file).read_text())))
+    results = {}
+
+    def go(file, node, op):
+        try:
+            results[file] = httpx.post(node_url(node) + "/ops", json=op, timeout=5).json()
+        except httpx.HTTPError as e:
+            results[file] = {"result": "FAILED", "reason": str(e)}
+
+    threads = [threading.Thread(target=go, args=j) for j in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    for file, node, _ in jobs:
+        print(f"{file} -> wezel {node.upper()}:")
+        print_result(results[file])
+
+
+def cmd_reset(args):
+    """Czysty stan do prezentacji: kasuje bazy wezlow, portfele i zapisane operacje."""
+    docker("compose", "down", "-v")
+    for d in (WALLET_DIR, Path("ops")):
+        if d.exists():
+            shutil.rmtree(d)
+    print("Wyczyszczono. Dalej: python cli.py init && docker compose up -d --build")
+
+
 def build_parser():
     p = argparse.ArgumentParser(description="Kupony na posilki - klient")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -345,6 +407,23 @@ def build_parser():
 
     s = sub.add_parser("nodes", help="status wezlow")
     s.set_defaults(func=cmd_nodes)
+
+    s = sub.add_parser("net", help="symulacja partycji sieci (docker)")
+    s.add_argument("action", choices=["partition", "heal"])
+    s.add_argument("node", choices=["a", "b", "c"])
+    s.set_defaults(func=cmd_net)
+
+    s = sub.add_parser("node", help="zatrzymaj / uruchom wezel (docker compose)")
+    s.add_argument("action", choices=["stop", "start"])
+    s.add_argument("node", choices=["a", "b", "c"])
+    s.set_defaults(func=cmd_node)
+
+    s = sub.add_parser("race", help="wyslij rownoczesnie operacje: plik@wezel ...")
+    s.add_argument("items", nargs="+")
+    s.set_defaults(func=cmd_race)
+
+    s = sub.add_parser("reset", help="czysty stan (docker compose down -v + usuniecie portfeli)")
+    s.set_defaults(func=cmd_reset)
 
     return p
 
