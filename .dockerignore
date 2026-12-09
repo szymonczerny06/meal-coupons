@@ -1,0 +1,7 @@
+wallets/
+data/
+ops/
+.env
+.git/
+__pycache__/
+tests/

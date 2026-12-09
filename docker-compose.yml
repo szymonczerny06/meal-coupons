@@ -1,0 +1,66 @@
+# 3 niezalezne wezly, kazdy z wlasnym volume (wlasna baza sqlite).
+#
+# Sieci:
+#  - public   -> tylko po to zeby z hosta (CLI) dalo sie wejsc na porty 8001-8003
+#  - internal -> komunikacja wezel <-> wezel (aliasy peer-a/b/c istnieja TYLKO tu)
+# Odlaczenie wezla od "internal" = partycja sieci, a CLI dalej widzi kazdy wezel.
+
+x-node: &node
+  build: .
+  restart: "no"
+  environment: &env
+    ISSUER_PUBKEY: "${ISSUER_PUBKEY:?brak ISSUER_PUBKEY - uruchom najpierw python cli.py init}"
+    DB_PATH: /data/node.db
+    SYNC_INTERVAL: "2"
+
+services:
+  node_a:
+    <<: *node
+    container_name: coupons-node-a
+    environment:
+      <<: *env
+      NODE_NAME: A
+      PEERS: http://peer-b:8000,http://peer-c:8000
+    ports: ["8001:8000"]
+    volumes: [node_a_data:/data]
+    networks:
+      public: {}
+      internal: { aliases: [peer-a] }
+
+  node_b:
+    <<: *node
+    container_name: coupons-node-b
+    environment:
+      <<: *env
+      NODE_NAME: B
+      PEERS: http://peer-a:8000,http://peer-c:8000
+    ports: ["8002:8000"]
+    volumes: [node_b_data:/data]
+    networks:
+      public: {}
+      internal: { aliases: [peer-b] }
+
+  node_c:
+    <<: *node
+    container_name: coupons-node-c
+    environment:
+      <<: *env
+      NODE_NAME: C
+      PEERS: http://peer-a:8000,http://peer-b:8000
+    ports: ["8003:8000"]
+    volumes: [node_c_data:/data]
+    networks:
+      public: {}
+      internal: { aliases: [peer-c] }
+
+volumes:
+  node_a_data:
+  node_b_data:
+  node_c_data:
+
+networks:
+  public:
+    name: coupons_public
+  internal:
+    name: coupons_internal
+    internal: true
