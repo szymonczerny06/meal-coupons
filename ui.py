@@ -109,3 +109,115 @@ def state():
         "users": wallets(),
         "saved": sorted(p.name for p in OPS_DIR.glob("*.json")) if OPS_DIR.exists() else [],
     }
+
+
+# ---------------- akcje ----------------
+
+@app.post("/api/user")
+def create_user(req: dict):
+    def go():
+        name = req["name"].strip().lower()
+        if not name:
+            raise ValueError("podaj nazwe")
+        if cli.wallet_path(name).exists():
+            w = cli.load_wallet(name)
+        else:
+            priv, pub = crypto.generate_keypair()
+            w = cli.save_wallet(name, priv, pub)
+        op = ops.finalize(ops.make_register(name, w["public_key"]), w["private_key"])
+        return post_op(op, req.get("node", "a"))
+    return handle(go)
+
+
+@app.post("/api/issue")
+def issue(req: dict):
+    def go():
+        issuer = cli.load_wallet(cli.ISSUER)
+        asset_id = str(uuid.uuid4())
+        price = float(req["price"]) if req.get("price") else None
+        body = ops.make_issue(asset_id, issuer["public_key"], find_pub(req["to"]),
+                              req.get("meal") or "Obiad dnia", price)
+        res = post_op(ops.finalize(body, issuer["private_key"]), req.get("node", "a"))
+        if res["result"] == "SUCCESS" and req.get("label"):
+            cli.save_label(req["label"], asset_id)
+        res["asset"] = asset_id
+        return res
+    return handle(go)
+
+
+@app.post("/api/transfer")
+def transfer(req: dict):
+    """req: asset, from, to, node, mode (normal|nosign|signas), sign_as, save, dry_run"""
+    def go():
+        node = req.get("node", "a")
+        asset_id = cli.resolve_asset(req["asset"])
+        sender = req["from"]
+        if req.get("type") == "REDEEM":
+            body = ops.make_redeem(asset_id, head_of(asset_id, node), find_pub(sender))
+        else:
+            body = ops.make_transfer(asset_id, head_of(asset_id, node), find_pub(sender),
+                                     find_pub(req["to"]))
+        op = sign_op(body, sender, req.get("mode", "normal"), req.get("sign_as"))
+        saved = save_op(op, req.get("save")) if req.get("save") else None
+        if req.get("dry_run"):
+            return {"result": "PREPARED", "reason": f"zapisano {saved}, nie wyslano", "op_id": op["op_id"]}
+        res = post_op(op, node)
+        if saved:
+            res["saved"] = saved
+        return res
+    return handle(go)
+
+
+@app.post("/api/submit")
+def submit(req: dict):
+    """Wysyla zapisane operacje. items: [{file, node}] - kilka naraz = wyscig (T13)."""
+    results = []
+
+    def go(item):
+        op = json.loads((OPS_DIR / item["file"]).read_text())
+        r = post_op(op, item["node"])
+        r["file"] = item["file"]
+        results.append(r)
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in req["items"]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+@app.get("/api/history")
+def history(asset: str, node: str = "a"):
+    return safe_get(node, f"/assets/{cli.resolve_asset(asset)}/history") or []
+
+
+@app.get("/api/opstatus")
+def opstatus(file: str):
+    op = json.loads((OPS_DIR / file).read_text())
+    out = {}
+    for n in cli.NODES:
+        st = safe_get(n, f"/ops/{op['op_id']}/status")
+        out[n.upper()] = st["status"] if st else "node down"
+    return {"file": file, "op_id": op["op_id"], "to": op["body"].get("to"), "status": out}
+
+
+@app.post("/api/docker")
+def docker_action(req: dict):
+    n, action = req["node"].lower(), req["action"]
+    if action in ("stop", "start"):
+        cmd = ["docker", "compose", action, f"node_{n}"]
+    elif action == "partition":
+        cmd = ["docker", "network", "disconnect", cli.INTERNAL_NET, f"coupons-node-{n}"]
+    elif action == "heal":
+        cmd = ["docker", "network", "connect", "--alias", f"peer-{n}", cli.INTERNAL_NET, f"coupons-node-{n}"]
+    else:
+        return {"result": "FAILED", "reason": "nieznana akcja"}
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    ok = p.returncode == 0
+    return {"result": "SUCCESS" if ok else "FAILED", "reason": " ".join(cmd) + ("" if ok else " -> " + p.stderr.strip())}
+
+
+if __name__ == "__main__":
+    print("Panel: http://localhost:8080")
+    uvicorn.run(app, host="127.0.0.1", port=8080, log_level="warning")
