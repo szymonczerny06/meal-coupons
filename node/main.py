@@ -94,6 +94,9 @@ def sync_ops(ops: list[dict]):
 
 @app.post("/ops")
 def submit(op: dict):
+    # najpierw dociagamy to co maja inne wezly - inaczej replay wyslany na inny
+    # wezel zaraz po oryginale (zanim dojdzie push) przeszedlby walidacje
+    syncer.pull_once(timeout=0.5)
     with submit_lock:
         reason = validate(op)
         if reason:

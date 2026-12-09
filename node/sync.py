@@ -43,10 +43,10 @@ class Syncer:
                     pass  # peer lezy - dogoni przez pull
         threading.Thread(target=_send, daemon=True).start()
 
-    def pull_once(self):
+    def pull_once(self, timeout=2.0):
         for peer in self.peers:
             try:
-                r = httpx.get(f"{peer}/ops", timeout=2.0)
+                r = httpx.get(f"{peer}/ops", timeout=timeout)
                 r.raise_for_status()
                 new = self.accept(r.json())
                 self.last_ok[peer] = time.time()
