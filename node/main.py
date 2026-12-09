@@ -115,6 +115,33 @@ def get_asset(asset_id: str):
     return asset_view(assets[asset_id], users_by_pub)
 
 
+@app.get("/assets/{asset_id}/history")
+def get_history(asset_id: str):
+    """Chronologiczna historia kanonicznego lancucha operacji kuponu (R9)."""
+    assets, (_, users_by_pub) = current_state()
+    if asset_id not in assets:
+        raise HTTPException(404, "asset not found")
+    history = []
+    for i, op in enumerate(assets[asset_id]["chain"], start=1):
+        b = op["body"]
+        sender = None if b["type"] == ISSUE else b["from"]
+        receiver = b["to"] if b["type"] != REDEEM else None
+        history.append({
+            "no": i,
+            "type": b["type"],
+            "asset": b["asset"],
+            "from": sender,
+            "from_name": users_by_pub.get(sender) if sender else None,
+            "to": receiver,
+            "to_name": users_by_pub.get(receiver) if receiver else None,
+            "op_id": op["op_id"],
+            "prev": b["prev"],
+            "ts": b["ts"],
+            "sig": op["sig"],
+        })
+    return history
+
+
 @app.get("/users")
 def list_users():
     _, (by_name, _) = current_state()
